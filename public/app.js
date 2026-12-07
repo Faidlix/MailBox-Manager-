@@ -19,6 +19,9 @@ const composeDialog = document.querySelector('#compose-dialog');
 const composeForm = document.querySelector('#compose-form');
 const helpButton = document.querySelector('#help-button');
 const helpDialog = document.querySelector('#help-dialog');
+const disclaimerKey = 'mailbox-manager-disclaimer-accepted-v1';
+let disclaimerPending = false;
+if (isNativePlatform()) document.body.classList.add('native-inbox');
 const quickFolderDialog = document.querySelector('#quick-folder-dialog');
 const quickFolderForm = document.querySelector('#quick-folder-form');
 const cleanupDialog = document.querySelector('#cleanup-dialog');
@@ -203,6 +206,10 @@ if (demoMode) document.querySelector('#demo-label').hidden = false;
 
 let noticeTimeout = null;
 function showNotice(message, error = false) {
+  if (error && /Gmail API has not been used in project|Gmail API.*is disabled/i.test(String(message))) {
+    const project = String(message).match(/project (\d+)/i)?.[1];
+    message = `Gmail 同步暫停。請在 Google Cloud${project ? ` 專案 ${project}` : ''}啟用 Gmail API，稍候再試。`;
+  }
   const openDialog = document.querySelector('dialog[open]');
   (openDialog || document.body).append(noticeRoot);
   noticeRoot.innerHTML = `<div class="notice ${error ? 'error' : ''}">${escapeHtml(message)}</div>`;
@@ -420,6 +427,7 @@ async function renderInbox() {
       await Promise.all([loadAccounts(), loadFolders()]);
       if (!inboxContent.isConnected) return;
       if (inboxFilters.accountId && !accounts.some((account) => String(account.id) === String(inboxFilters.accountId))) inboxFilters.accountId = '';
+      if (inboxFilters.folderId && !mailFolders.some((folder) => folder.id === inboxFilters.folderId)) inboxFilters.folderId = '';
       renderFilters();
       autoSyncRefreshPending = false;
       await update({ preserve: true });
@@ -1301,19 +1309,31 @@ async function openCompose(draft = {}) {
   if (!composeDialog.open) composeDialog.showModal();
 }
 
-function startProviderAuthorization(provider) {
+async function startProviderAuthorization(provider) {
   if (!['google', 'yahoo'].includes(provider)) return;
   const bridge = globalThis.mailBoxNativeOAuth;
   const isNative = Boolean(globalThis.Capacitor?.isNativePlatform?.());
-  if (isNative && bridge) {
-    const launch = typeof bridge === 'function'
-      ? bridge
-      : bridge.startGoogleOAuth || bridge.startGoogleLogin || bridge.startGoogle || bridge.openGoogleOAuth;
-    if (typeof launch === 'function') {
-      launch.call(bridge, provider);
-      showNotice(`已開啟 ${provider === 'google' ? 'Google' : 'Yahoo'} 官方登入頁`);
+  const providerName = provider === 'google' ? 'Google' : 'Yahoo';
+  if (isNative && typeof bridge !== 'function') {
+    showNotice('App 登入功能仍在準備，請稍候再試。', true);
+    return;
+  }
+  if (usesBrokerApi()) {
+    try {
+      const response = await apiFetch(`/api/oauth/${provider}/config`, { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      if (!(await response.json()).configured) {
+        showNotice(`${providerName} 信箱連結尚未啟用，請完成服務商 OAuth 設定。`, true);
+        return;
+      }
+    } catch {
+      showNotice(`無法確認 ${providerName} 登入服務，請稍後再試。`, true);
       return;
     }
+  }
+  if (isNative) {
+    bridge(provider);
+    return;
   }
   const startUrl = isNative
     ? `${NATIVE_API_ORIGIN}/api/oauth/${provider}/start?client=android`
@@ -1334,7 +1354,22 @@ async function mountAccounts(target, embedded = false) {
   }));
   target.querySelectorAll('.delete-account').forEach((button) => button.addEventListener('click', async () => {
     if (!confirm('移除帳號與本機郵件索引？遠端信箱內容不會被刪除。')) return;
-    try { await api(`/api/accounts/${button.dataset.id}`, { method: 'DELETE' }); showNotice('帳號已從本機移除'); await mountAccounts(target, embedded); } catch (error) { showNotice(error.message, true); }
+    const accountId = button.dataset.id;
+    setBusy(button, true, '移除中…');
+    try {
+      await api(`/api/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' });
+      await mountAccounts(target, embedded);
+      if (accounts.some((account) => String(account.id) === accountId)) {
+        showNotice('帳號仍然連結，請重新開啟 App 後再試。', true);
+        return;
+      }
+      if (embedded) target.closest('dialog')?.close();
+      showNotice('帳號已從本機移除');
+    } catch (error) {
+      showNotice(error.message, true);
+    } finally {
+      setBusy(button, false);
+    }
   }));
 }
 
@@ -1508,8 +1543,24 @@ document.querySelector('#message-share').addEventListener('click', async (event)
 const closeHelp = () => { helpDialog.close(); setComposeVisibility(!document.body.classList.contains('settings-open')); };
 helpButton.addEventListener('click', () => { setComposeVisibility(false); helpDialog.showModal(); });
 document.querySelector('#help-close').addEventListener('click', closeHelp);
-document.querySelector('#help-done').addEventListener('click', closeHelp);
-[composeDialog, helpDialog, quickFolderDialog, cleanupDialog, messageFilterDialog, messageDownloadDialog, settingsDialog, providerDialog].forEach((dialog) => dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); }));
+document.querySelector('#help-done').addEventListener('click', () => {
+  if (disclaimerPending) {
+    try {
+      localStorage.setItem(disclaimerKey, '1');
+    } catch {
+      showNotice('無法儲存免責確認，請確認 App 儲存空間後重試。', true);
+      return;
+    }
+    disclaimerPending = false;
+  }
+  closeHelp();
+});
+helpDialog.addEventListener('cancel', (event) => {
+  if (disclaimerPending) event.preventDefault();
+});
+[composeDialog, helpDialog, quickFolderDialog, cleanupDialog, messageFilterDialog, messageDownloadDialog, settingsDialog, providerDialog].forEach((dialog) => dialog.addEventListener('click', (event) => {
+  if (event.target === dialog && !(dialog === helpDialog && disclaimerPending)) dialog.close();
+}));
 document.querySelector('#provider-dialog-close').addEventListener('click', () => providerDialog.close());
 document.querySelector('#provider-gmail').addEventListener('click', () => { providerDialog.close(); startProviderAuthorization('google'); });
 document.querySelector('#provider-yahoo').addEventListener('click', () => { providerDialog.close(); startProviderAuthorization('yahoo'); });
@@ -1566,6 +1617,7 @@ async function handleMailboxNavigation() {
 }
 
 async function initializeAppDownload() {
+  if (isNativePlatform()) return;
   const link = document.querySelector('#app-download');
   link.addEventListener('click', (event) => {
     if (!link.hasAttribute('href')) { event.preventDefault(); showNotice('App 安裝檔尚未上傳，完成後可從這裡直接下載。'); }
@@ -1602,4 +1654,15 @@ renderRoute().then(async () => {
   }
   await syncInboxAutomatically();
 }).catch((error) => showNotice(error.message, true));
-initializeAppDownload();
+if (isNativePlatform()) {
+  try { disclaimerPending = localStorage.getItem(disclaimerKey) !== '1'; }
+  catch { disclaimerPending = true; }
+  if (disclaimerPending) {
+    document.querySelector('#help-title').textContent = '免責聲明';
+    document.querySelector('#help-close').hidden = true;
+    document.querySelector('#help-done').textContent = '我已閱讀並確認';
+    helpDialog.showModal();
+  }
+} else {
+  initializeAppDownload();
+}

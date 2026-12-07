@@ -8,7 +8,7 @@ const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf
 test('Gmail and Yahoo are offered in a compact outside-dismiss provider dialog', () => {
   assert.match(html, /id="provider-dialog"[\s\S]*id="provider-gmail"[\s\S]*Gmail[\s\S]*連結/);
   assert.match(html, /id="provider-yahoo"[\s\S]*Yahoo[\s\S]*連結/);
-  assert.match(app, /event\.target === dialog\) dialog\.close/);
+  assert.match(app, /event\.target === dialog && !\(dialog === helpDialog && disclaimerPending\)\) dialog\.close/);
   assert.match(app, /globalThis\.Capacitor\?\.isNativePlatform\?\.\(\)/);
   assert.match(app, /globalThis\.mailBoxNativeOAuth/);
   assert.match(app, /startProviderAuthorization\(provider\)/);

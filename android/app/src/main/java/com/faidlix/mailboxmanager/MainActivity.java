@@ -223,7 +223,7 @@ public class MainActivity extends BridgeActivity {
                 if (status != HttpURLConnection.HTTP_SEE_OTHER || sessionCookie == null || sessionCookie.isBlank()) {
                     throw new IllegalStateException("登入交換失敗 (" + status + ")");
                 }
-                CookieManager.getInstance().setCookie(CLOUD_ORIGIN, sessionCookie, accepted -> {
+                runOnUiThread(() -> CookieManager.getInstance().setCookie(CLOUD_ORIGIN, sessionCookie, accepted -> {
                     if (!accepted) {
                         runOnUiThread(() -> Toast.makeText(MainActivity.this, "無法儲存信箱登入狀態", Toast.LENGTH_LONG).show());
                         return;
@@ -234,7 +234,7 @@ public class MainActivity extends BridgeActivity {
                         webView.loadUrl(LOCAL_INBOX_URL);
                         Toast.makeText(MainActivity.this, "信箱帳號已連結，正在匯入資料夾與分類", Toast.LENGTH_LONG).show();
                     });
-                });
+                }));
             } catch (Exception error) {
                 runOnUiThread(() -> Toast.makeText(MainActivity.this, "信箱登入失敗：" + error.getMessage(), Toast.LENGTH_LONG).show());
             } finally {

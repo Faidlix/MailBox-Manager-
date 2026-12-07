@@ -180,3 +180,7 @@
   .top-actions .app-download{padding:7px;font-size:.72rem}
   .settings-dialog{width:min(560px,calc(100% - 28px));padding:14px;max-height:76dvh}
 }
+.native-inbox .topbar{margin:0;padding:0;display:block}
+.native-inbox .topbar .title-block,.native-inbox #app-download,.native-inbox #help-button{display:none!important}
+.native-inbox .topbar .top-actions{display:contents}
+.native-inbox #help-close[hidden]{display:none!important}
