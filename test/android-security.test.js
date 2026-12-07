@@ -24,7 +24,8 @@ test('Google OAuth leaves WebView and returns only through exact app callbacks',
   assert.match(manifest, /android:autoVerify="true"[\s\S]*?android:host="mailbox-manager-oauth\.fantasy02dreamer08\.chatgpt\.site"[\s\S]*?android:path="\/app\/oauth\/callback"/);
   assert.match(manifest, /android:scheme="mailboxmanager"[\s\S]*?android:host="oauth"[\s\S]*?android:path="\/callback"/);
   assert.match(activity, /Intent\.ACTION_VIEW[\s\S]*?OAUTH_START_URL/);
-  assert.match(activity, /new URL\(OAUTH_COMPLETE_URL\)[\s\S]*?setRequestProperty\("Origin", "https:\/\/localhost"\)[\s\S]*?getHeaderField\("Set-Cookie"\)/);
+  assert.match(activity, /new URL\(OAUTH_COMPLETE_URL\)[\s\S]*?setRequestProperty\("Origin", "https:\/\/localhost"\)[\s\S]*?getHeaderFields\(\)/);
+  assert.match(activity, /setRequestProperty\("Cookie", existingCookies\)/);
   assert.match(activity, /MailBoxAndroid\.startOAuth\(String\(provider\)/);
   assert.match(activity, /OAUTH_START_URL_TEMPLATE[\s\S]*?\/api\/oauth\/%s\/start\?client=android/);
   assert.match(app, /globalThis\.mailBoxNativeOAuth/);

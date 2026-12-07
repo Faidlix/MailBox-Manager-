@@ -204,6 +204,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void completeNativeOAuth(String code, WebView webView) {
+        String existingCookies = CookieManager.getInstance().getCookie(CLOUD_ORIGIN);
         downloadExecutor.execute(() -> {
             HttpURLConnection connection = null;
             try {
@@ -215,11 +216,19 @@ public class MainActivity extends BridgeActivity {
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Origin", "https://localhost");
                 connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                if (existingCookies != null && !existingCookies.isBlank()) {
+                    connection.setRequestProperty("Cookie", existingCookies);
+                }
                 try (OutputStream output = connection.getOutputStream()) {
                     output.write(("code=" + code).getBytes(StandardCharsets.UTF_8));
                 }
                 int status = connection.getResponseCode();
-                String sessionCookie = connection.getHeaderField("Set-Cookie");
+                String sessionCookie = connection.getHeaderFields().entrySet().stream()
+                    .filter(header -> "Set-Cookie".equalsIgnoreCase(header.getKey()))
+                    .flatMap(header -> header.getValue().stream())
+                    .filter(value -> value.startsWith("mailbox_google_session=")
+                        || value.startsWith("mailbox_yahoo_session="))
+                    .findFirst().orElse(null);
                 if (status != HttpURLConnection.HTTP_SEE_OTHER || sessionCookie == null || sessionCookie.isBlank()) {
                     throw new IllegalStateException("登入交換失敗 (" + status + ")");
                 }
@@ -429,7 +438,7 @@ public class MainActivity extends BridgeActivity {
             String normalizedProvider = "yahoo".equals(provider) ? "yahoo" : "google";
             runOnUiThread(() -> {
                 try {
-                    String url = String.format(Locale.ROOT, OAUTH_START_URL_TEMPLATE, normalizedProvider);
+                    String url = String.format(Locale.ROOT, OAUTH_START_URL_TEMPLATE, normalizedProvider) + "&accounts=multiple";
                     Intent browser = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                     browser.addCategory(Intent.CATEGORY_BROWSABLE);
                     startActivity(browser);
