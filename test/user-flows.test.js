@@ -174,6 +174,25 @@ test('round 14: closing help inside a message never reveals the compose button',
   assert.equal(a.q('#compose-button').hidden, true);
 }));
 
+test('filter gears expose the add actions and retain the category folder workflow', () => scenario(async (a) => {
+  assert.equal(a.q('#inbox-filters .filter-add'), null);
+  await a.click('#account-settings');
+  await until(() => a.q('#settings-dialog #add-account'));
+  await a.click('#add-account');
+  assert.equal(a.q('#provider-dialog').open, true);
+  await a.click('#provider-dialog-close');
+  assert.equal(a.q('#settings-dialog').open, true);
+  await a.click('.inline-panel-close');
+
+  await a.click('#category-settings');
+  await until(() => a.q('#settings-dialog #add-category'));
+  await a.click('#add-category');
+  a.q('#quick-folder-name').value = '測試資料夾';
+  await a.submit('#quick-folder-form');
+  await until(() => a.all('#category-filters button').some((button) => button.textContent === '測試資料夾'));
+  assert.equal(a.q('#settings-dialog').open, false);
+}));
+
 test('round 15: storage denial restores folder state and reports an actionable error', () => scenario(async (a) => {
   const oldCount = a.run('quickFolders.categories.length');
   a.w.Storage.prototype.setItem = () => { throw new a.w.DOMException('full', 'QuotaExceededError'); };

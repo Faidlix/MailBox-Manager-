@@ -90,7 +90,7 @@
 .search-icon{position:absolute;z-index:1;left:11px;top:50%;width:18px;height:18px;transform:translateY(-50%);fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;pointer-events:none}
 .inbox-controls .search input{padding-left:36px}
 .compact-filter-row{display:flex;align-items:center;gap:6px;width:100%;min-width:0}
-.compact-filter-row .filter-scroll{display:flex;flex:0 1 auto;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;width:auto;padding:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.compact-filter-row .filter-scroll{display:flex;flex:1 1 0;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;width:auto;padding:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 .compact-filter-row .filter-chip{flex:0 0 auto;width:auto;min-height:30px;padding:5px 9px;font-size:.8rem;white-space:nowrap}
 .compact-filter-row .filter-add,.compact-filter-row .filter-settings{display:grid;place-items:center;position:static;flex:0 0 30px;min-width:30px;width:30px;min-height:30px;height:30px;margin:0;padding:0;border:1px solid var(--line);border-radius:9px;box-shadow:none;font-size:1.1rem;line-height:1}
 .status-filters{display:flex;flex-wrap:nowrap;align-items:center;gap:3px;width:100%;padding:0}

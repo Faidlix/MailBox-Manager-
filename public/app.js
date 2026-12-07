@@ -435,8 +435,6 @@ async function renderInbox() {
   };
   document.querySelector('#account-settings').addEventListener('click', () => openSettings('accounts'));
   document.querySelector('#category-settings').addEventListener('click', () => openSettings('rules'));
-  document.querySelector('#add-account').addEventListener('click', () => { setFilterDrawer(false); providerDialog.showModal(); });
-  document.querySelector('#add-category').addEventListener('click', () => openQuickFolderDialog('categories'));
   if (initialLoadError) {
     loadedMessages = [];
     messages = [];
@@ -1346,9 +1344,11 @@ async function mountAccounts(target, embedded = false) {
   await loadAccounts();
   target.innerHTML = `<div class="inline-settings">
     ${embedded ? '<div class="inline-panel-head"><div><h2>信箱帳號設定</h2><p>管理已連結的信箱與同步狀態。</p></div><button class="ghost inline-panel-close" type="button">完成</button></div>' : ''}
+    <div><button class="ghost" id="add-account" type="button">新增信箱</button></div>
     <div class="account-grid">${accounts.length ? accounts.map((account) => `
-      <div class="account-card card"><div class="account-icon">${account.provider === 'gmail' ? 'G' : 'Y'}</div><div class="account-info"><b>${escapeHtml(account.email)}</b><small>${account.provider === 'gmail' ? 'Google OAuth' : 'Yahoo OAuth'} · ${account.last_synced_at ? `上次同步 ${formatDate(account.last_synced_at)}` : '尚未同步'}</small></div><button class="ghost sync-one" data-id="${account.id}">同步</button><button class="danger delete-account" data-id="${account.id}">移除</button></div>`).join('') : '<div class="card loading">尚未加入任何信箱。請使用收件匣信箱列旁的「＋」連結帳號。</div>'}</div></div>`;
+      <div class="account-card card"><div class="account-icon">${account.provider === 'gmail' ? 'G' : 'Y'}</div><div class="account-info"><b>${escapeHtml(account.email)}</b><small>${account.provider === 'gmail' ? 'Google OAuth' : 'Yahoo OAuth'} · ${account.last_synced_at ? `上次同步 ${formatDate(account.last_synced_at)}` : '尚未同步'}</small></div><button class="ghost sync-one" data-id="${account.id}">同步</button><button class="danger delete-account" data-id="${account.id}">移除</button></div>`).join('') : '<div class="card loading">尚未加入任何信箱。按「新增信箱」連結帳號。</div>'}</div></div>`;
   target.querySelector('.inline-panel-close')?.addEventListener('click', () => target.closest('dialog') ? target.closest('dialog').close() : renderRoute());
+  target.querySelector('#add-account').addEventListener('click', () => providerDialog.showModal());
   target.querySelectorAll('.sync-one').forEach((button) => button.addEventListener('click', async () => {
     setBusy(button, true, '同步中…'); try { const result = await api(`/api/accounts/${button.dataset.id}/sync`, { method: 'POST' }); showNotice(`已同步 ${result.count} 封郵件`); await mountAccounts(target, embedded); } catch (error) { showNotice(error.message, true); setBusy(button, false); }
   }));
@@ -1382,6 +1382,15 @@ async function mountRules(target, embedded = false) {
   const rules = await api('/api/rules');
   target.innerHTML = `<div class="inline-settings">${embedded ? '<div class="inline-panel-head"><div><h2>自動分類設定</h2><p>依寄件者或主旨新增分類條件。</p></div><button class="ghost inline-panel-close" type="button">完成</button></div>' : ''}${quickFolderSection('categories')}<form id="rule-form" class="form-card card narrow"><div class="split"><label>規則名稱<input name="name" placeholder="例如：購物通知" required></label><label>分類名稱<input name="category" list="category-folder-options" placeholder="例如：購物" required><datalist id="category-folder-options">${quickFolders.categories.map((folder) => `<option value="${escapeHtml(folder.name)}"></option>`).join('')}</datalist></label></div><div class="split"><label>比對範圍<select name="field"><option value="sender">寄件者</option><option value="subject">主旨</option><option value="both">寄件者與主旨</option></select></label><label>比對方式<select name="operator"><option value="contains">包含</option><option value="equals">完全相同</option><option value="regex">正規表示式</option></select></label></div><label>比對文字<input name="value" placeholder="shopee 或 @company.com" required></label><div class="form-actions"><button class="primary">新增規則</button></div></form><h2 class="section-title" style="margin-top:32px">現有規則</h2><div class="rule-list">${rules.length ? rules.map((rule) => `<div class="rule-card card"><div><b>${escapeHtml(rule.name)}</b><div>${escapeHtml(rule.field)} ${escapeHtml(rule.operator)}「${escapeHtml(rule.value)}」→ ${escapeHtml(rule.category)}</div></div><button class="danger" data-id="${rule.id}">刪除</button></div>`).join('') : '<div class="card loading">還沒有分類規則。新規則會在下次同步時套用。</div>'}</div></div>`;
   target.querySelector('.inline-panel-close')?.addEventListener('click', () => target.closest('dialog') ? target.closest('dialog').close() : renderRoute());
+  const addCategory = document.createElement('button');
+  addCategory.id = 'add-category';
+  addCategory.type = 'button';
+  addCategory.className = 'ghost';
+  addCategory.textContent = '新增分類資料夾';
+  addCategory.addEventListener('click', () => openQuickFolderDialog('categories'));
+  const categoryActions = document.createElement('div');
+  categoryActions.append(addCategory);
+  target.querySelector('#rule-form').before(categoryActions);
   bindQuickFolderDeletes(target, () => mountRules(target, embedded));
   target.querySelector('#rule-form').addEventListener('submit', async (event) => { event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget)); try { await api('/api/rules', { method: 'POST', body: JSON.stringify(data) }); showNotice('分類規則已新增'); await mountRules(target, embedded); } catch (error) { showNotice(error.message, true); } });
   target.querySelectorAll('.rule-card button').forEach((button) => button.addEventListener('click', async () => { await api(`/api/rules/${button.dataset.id}`, { method: 'DELETE' }); await mountRules(target, embedded); }));
@@ -1444,6 +1453,7 @@ quickFolderForm.addEventListener('submit', async (event) => {
   quickFolders[quickFolderType].push({ id, name });
   if (!saveQuickFolders()) return;
   quickFolderDialog.close();
+  if (quickFolderType === 'categories' && settingsDialog.open) settingsDialog.close();
   showNotice(`已新增「${name}」`);
   await renderRoute();
 });
