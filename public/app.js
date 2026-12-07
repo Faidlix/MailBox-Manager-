@@ -1339,7 +1339,7 @@ async function startProviderAuthorization(provider) {
   }
   const startUrl = isNative
     ? `${NATIVE_API_ORIGIN}/api/oauth/${provider}/start?client=android`
-    : `${usesBrokerApi() ? NATIVE_API_ORIGIN : ''}/api/oauth/${provider}/start?return_origin=${encodeURIComponent(location.origin)}`;
+    : `${usesBrokerApi() ? NATIVE_API_ORIGIN : ''}/api/oauth/${provider}/start?accounts=multiple&return_origin=${encodeURIComponent(location.origin)}`;
   globalThis.location.assign(startUrl);
 }
 
