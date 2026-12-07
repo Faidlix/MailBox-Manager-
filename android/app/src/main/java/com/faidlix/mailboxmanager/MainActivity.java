@@ -172,9 +172,15 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    public void onResume() {
-        super.onResume();
-        if (appUpdateManager != null) appUpdateManager.checkIfDue();
+    public void onStart() {
+        super.onStart();
+        if (appUpdateManager != null) appUpdateManager.onForeground();
+    }
+
+    @Override
+    public void onStop() {
+        if (appUpdateManager != null) appUpdateManager.onBackground();
+        super.onStop();
     }
 
     @Override

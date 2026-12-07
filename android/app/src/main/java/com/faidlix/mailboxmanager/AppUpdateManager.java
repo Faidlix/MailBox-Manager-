@@ -1,5 +1,5 @@
 /*
- * Checks the fixed public MailBox release feed on launch/foreground with throttling.
+ * Checks the fixed public MailBox release feed on launch and return to foreground.
  * Schedules one resumable update when the user accepts, validates package/version/signer,
  * then opens Android's installer. It never polls periodically or performs silent installation.
  */
@@ -60,10 +60,6 @@ final class AppUpdateManager implements AutoCloseable {
     static final String PENDING_VERSION_NAME = "pending-version-name";
     static final String UPDATE_WORK_NAME = "mailbox-apk-update";
     static final int NOTIFICATION_PERMISSION_REQUEST = 4109;
-    private static final String LAST_ATTEMPT = "last-attempt";
-    private static final String LAST_SUCCESS = "last-success";
-    private static final long SUCCESS_INTERVAL_MS = 6L * 60L * 60L * 1000L;
-    private static final long FAILURE_INTERVAL_MS = 30L * 60L * 1000L;
     static final int MAX_FEED_BYTES = 64 * 1024;
     private static final Set<String> RELEASE_KEYS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
         "schemaVersion", "versionName", "versionCode", "packageName",
@@ -80,7 +76,8 @@ final class AppUpdateManager implements AutoCloseable {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final UpdateContract.SingleFlightGate checkGate = new UpdateContract.SingleFlightGate();
     private final SharedPreferences preferences;
-    private UpdateContract.ReleaseMetadata pendingPermissionRelease;
+    private AlertDialog updateDialog;
+    private boolean foreground;
 
     AppUpdateManager(MainActivity activity) {
         this.activity = activity;
@@ -88,21 +85,23 @@ final class AppUpdateManager implements AutoCloseable {
         cleanupAfterCompletedInstall(activity, preferences);
     }
 
-    void checkIfDue() {
+    void onForeground() {
+        foreground = true;
+        if (updateDialog != null && updateDialog.isShowing()) return;
         if (showPendingInstallIfReady()) return;
-        long now = System.currentTimeMillis();
-        long lastAttempt = preferences.getLong(LAST_ATTEMPT, 0);
-        long lastSuccess = preferences.getLong(LAST_SUCCESS, 0);
-        long interval = lastSuccess >= lastAttempt ? SUCCESS_INTERVAL_MS : FAILURE_INTERVAL_MS;
-        if (now - lastAttempt < interval || !checkGate.begin()) return;
-        preferences.edit().putLong(LAST_ATTEMPT, now).apply();
+        if (!checkGate.begin()) return;
         executor.execute(() -> {
             try {
+                var jobs = WorkManager.getInstance(activity).getWorkInfosForUniqueWork(UPDATE_WORK_NAME)
+                    .get(5, TimeUnit.SECONDS);
+                if (jobs.stream().anyMatch(job -> !job.getState().isFinished())) return;
                 UpdateContract.ReleaseMetadata release = fetchRelease();
-                preferences.edit().putLong(LAST_SUCCESS, System.currentTimeMillis()).apply();
-                activity.runOnUiThread(() -> showUpdatePrompt(release));
+                String summary = fetchReleaseNotes(release);
+                activity.runOnUiThread(() -> {
+                    if (foreground && !showPendingInstallIfReady()) showUpdatePrompt(release, summary);
+                });
             } catch (NoUpdateAvailable ignored) {
-                preferences.edit().putLong(LAST_SUCCESS, System.currentTimeMillis()).apply();
+                // The installed version is current.
             } catch (Exception error) {
                 Log.w(TAG, "Update check failed closed", error);
             } finally {
@@ -111,12 +110,15 @@ final class AppUpdateManager implements AutoCloseable {
         });
     }
 
+    void onBackground() { foreground = false; }
+
     private UpdateContract.ReleaseMetadata fetchRelease() throws IOException, JSONException, NoUpdateAvailable {
         HttpURLConnection connection = (HttpURLConnection) new URL(UpdateContract.FEED_URL).openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(15_000);
         connection.setReadTimeout(20_000);
         connection.setRequestProperty("Accept", "application/json");
+        connection.setUseCaches(false);
         try {
             int status = connection.getResponseCode();
             if (status != HttpURLConnection.HTTP_OK) throw new IOException("Feed HTTP 狀態：" + status);
@@ -129,6 +131,33 @@ final class AppUpdateManager implements AutoCloseable {
         } finally {
             connection.disconnect();
         }
+    }
+
+    private String fetchReleaseNotes(UpdateContract.ReleaseMetadata release) {
+        try {
+            HttpURLConnection connection = (HttpURLConnection) new URL(UpdateContract.NOTES_URL).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setUseCaches(false);
+            connection.setConnectTimeout(3_000);
+            connection.setReadTimeout(3_000);
+            try {
+                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return "";
+                return parseReleaseNotes(readLimited(connection.getInputStream(), 8 * 1024), release);
+            } finally {
+                connection.disconnect();
+            }
+        } catch (IOException | JSONException ignored) {
+            return "";
+        }
+    }
+
+    static String parseReleaseNotes(String body, UpdateContract.ReleaseMetadata release) throws JSONException {
+        JSONObject notes = new JSONObject(body);
+        Object version = notes.opt("versionCode");
+        Object summary = notes.opt("summary");
+        if (!isJsonInteger(version) || ((Number) version).longValue() != release.versionCode()
+            || !release.sha256().equals(notes.opt("sha256")) || !(summary instanceof String text)) return "";
+        return text.length() <= 1200 ? text.trim() : "";
     }
 
     static UpdateContract.ReleaseMetadata parseRelease(String body) throws JSONException {
@@ -187,32 +216,32 @@ final class AppUpdateManager implements AutoCloseable {
         return value instanceof Integer || value instanceof Long;
     }
 
-    private void showUpdatePrompt(UpdateContract.ReleaseMetadata release) {
-        if (activity.isFinishing() || activity.isDestroyed()) return;
-        new AlertDialog.Builder(activity)
+    private void showUpdatePrompt(UpdateContract.ReleaseMetadata release, String summary) {
+        if (activity.isFinishing() || activity.isDestroyed() || (updateDialog != null && updateDialog.isShowing())) return;
+        updateDialog = new AlertDialog.Builder(activity)
             .setTitle("有新版 MailBox Manager")
-            .setMessage("版本 " + release.versionName() + " 已可下載。Android 仍會要求你確認安裝。")
+            .setMessage("版本 " + release.versionName() + "\n\n"
+                + (summary.isBlank() ? "此版本的更新摘要目前無法取得。" : summary)
+                + "\n\n確認後會在背景下載，下載完成後由 Android 確認安裝。")
             .setNegativeButton("稍後", null)
-            .setPositiveButton("下載更新", (dialog, which) -> downloadAndInstall(release))
+            .setPositiveButton("確認更新", (dialog, which) -> downloadAndInstall(release))
             .show();
     }
 
     private void downloadAndInstall(UpdateContract.ReleaseMetadata release) {
+        enqueueBackgroundUpdate(release);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             && ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            pendingPermissionRelease = release;
             ActivityCompat.requestPermissions(activity,
                 new String[] { Manifest.permission.POST_NOTIFICATIONS }, NOTIFICATION_PERMISSION_REQUEST);
             return;
         }
-        enqueueBackgroundUpdate(release);
+        activity.moveTaskToBack(true);
     }
 
     boolean handlePermissionResult(int requestCode) {
         if (requestCode != NOTIFICATION_PERMISSION_REQUEST) return false;
-        UpdateContract.ReleaseMetadata release = pendingPermissionRelease;
-        pendingPermissionRelease = null;
-        if (release != null) enqueueBackgroundUpdate(release);
+        activity.moveTaskToBack(true);
         return true;
     }
 
@@ -226,7 +255,6 @@ final class AppUpdateManager implements AutoCloseable {
             .build();
         WorkManager.getInstance(activity).enqueueUniqueWork(UPDATE_WORK_NAME, ExistingWorkPolicy.KEEP, work);
         Toast.makeText(activity, "更新會在背景下載，完成後通知安裝", Toast.LENGTH_LONG).show();
-        activity.moveTaskToBack(true);
     }
 
     private boolean showPendingInstallIfReady() {
@@ -237,7 +265,8 @@ final class AppUpdateManager implements AutoCloseable {
             "mailbox-manager-" + pendingName + ".apk");
         if (!verified.isFile()) return false;
         if (activity.isFinishing() || activity.isDestroyed()) return true;
-        new AlertDialog.Builder(activity)
+        if (updateDialog != null && updateDialog.isShowing()) return true;
+        updateDialog = new AlertDialog.Builder(activity)
             .setTitle("更新已下載完成")
             .setMessage("MailBox Manager " + pendingName + " 已暫存完成，請由 Android 確認安裝。")
             .setNegativeButton("稍後", null)

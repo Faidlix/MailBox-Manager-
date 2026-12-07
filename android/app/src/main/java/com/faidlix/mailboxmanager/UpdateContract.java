@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 final class UpdateContract {
     static final String FEED_URL = "https://faidlix.github.io/Web/mailbox-manager/downloads/release.json";
     static final String DELTA_FEED_URL = "https://faidlix.github.io/Web/mailbox-manager/downloads/release-deltas.json";
+    static final String NOTES_URL = "https://faidlix.github.io/Web/mailbox-manager/downloads/release-notes.json";
     static final String EXPECTED_PACKAGE = "com.faidlix.mailboxmanager";
     static final String EXPECTED_SIGNER_SHA256 = "5f74b5df9e4c21fdbb590e39a807111578aa22cb0286558d0d6d1721174d0a12";
     static final long MAX_APK_BYTES = 100L * 1024L * 1024L;

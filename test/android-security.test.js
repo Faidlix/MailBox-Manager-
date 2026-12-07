@@ -67,6 +67,9 @@ test('updates use persistent background work, resumable partials and post-instal
   assert.match(gradle, /androidx\.work:work-runtime/);
   assert.match(manager, /enqueueUniqueWork\(UPDATE_WORK_NAME, ExistingWorkPolicy\.KEEP/);
   assert.match(manager, /moveTaskToBack\(true\)/);
+  assert.match(manager, /setPositiveButton\("確認更新"/);
+  assert.match(manager, /downloadAndInstall\(UpdateContract.ReleaseMetadata release\)\s*\{\s*enqueueBackgroundUpdate\(release\)/);
+  assert.match(manager, /parseReleaseNotes[\s\S]*?release\.sha256\(\)\.equals\(notes\.opt\("sha256"\)\)/);
   assert.match(worker, /Result\.retry\(\)/);
   assert.match(worker, /getFilesDir\(\),\s*"verified-updates"/);
   assert.match(worker, /BinaryDelta\.apply/);

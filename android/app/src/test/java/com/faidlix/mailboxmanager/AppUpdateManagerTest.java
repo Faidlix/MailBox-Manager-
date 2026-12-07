@@ -54,6 +54,18 @@ public class AppUpdateManagerTest {
     }
 
     @Test
+    public void showsOnlyNotesBoundToTheValidatedRelease() throws Exception {
+        var release = AppUpdateManager.parseRelease(VALID);
+        String notes = """
+            {"versionCode": 27, "sha256": "%s", "summary": "  修正信件載入  "}
+            """.formatted(release.sha256());
+        assertEquals("修正信件載入", AppUpdateManager.parseReleaseNotes(notes, release));
+        assertEquals("", AppUpdateManager.parseReleaseNotes(notes.replace("27", "28"), release));
+        assertEquals("", AppUpdateManager.parseReleaseNotes(notes.replace(release.sha256(), "wrong"), release));
+        assertEquals("", AppUpdateManager.parseReleaseNotes(notes.replace("  修正信件載入  ", "x".repeat(1201)), release));
+    }
+
+    @Test
     public void parsesStrictCompanionDeltaSchemaWithoutChangingLegacyReleaseSchema() throws Exception {
         AppUpdateManager.DeltaManifest manifest = AppUpdateManager.parseDeltaManifest(VALID_DELTA);
         assertEquals(32, manifest.targetVersionCode());
