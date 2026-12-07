@@ -105,11 +105,11 @@ test('opening unread mail updates API, local collections and list immediately', 
     activeMessageRequest: 0, activeDetailOutsideHandler: null,
     messages: collections[0], loadedMessages: collections[1], demoMessages: collections[2],
     api: async (url, options) => { calls.push([url, options]); return { ...unread }; },
-    document: { querySelector: () => ({ classList: { remove: () => { removed = true; } } }) },
+    document: { querySelectorAll: () => [{ dataset: { id: '5' }, classList: { remove: () => { removed = true; } } }] },
     showNotice() {},
   });
   const start = source.indexOf('async function openMessage(id)');
-  const end = source.indexOf("  document.querySelectorAll('.message-row')", start);
+  const end = source.indexOf("\n  document.querySelectorAll('.message-row')", start);
   vm.runInContext(source.slice(start, end) + 'return message;\n}', context);
   const result = await vm.runInContext('openMessage(5)', context);
   assert.equal(result.is_read, 1);

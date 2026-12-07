@@ -11,6 +11,22 @@ test('round 01: cold start survives malformed saved folder entries', () => scena
   assert.ok(!a.q('#demo-label').hidden);
 }, { storage: '{"accounts":[null,12,{"name":"ok"}],"categories":[null]}' }));
 
+test('remote message IDs survive clicking, selecting and opening from browser history', () => scenario(async (a) => {
+  const id = 'gmail:account/thread-17';
+  a.run(`Object.assign(messages[0], { id: ${JSON.stringify(id)}, is_read: 1 }); renderMessageList()`);
+  const row = a.all('.message-row')[0];
+  const checkbox = row.querySelector('.message-select');
+  checkbox.checked = true;
+  checkbox.dispatchEvent(new a.w.Event('change', { bubbles: true }));
+  assert.equal(a.run(`selectedMessageIds.has(${JSON.stringify(id)})`), true);
+  a.run('window.openedMessageIds = []; openMessage = async (id) => { window.openedMessageIds.push(id); }');
+  await a.click(row);
+  assert.deepEqual(Array.from(a.w.openedMessageIds), [id]);
+  a.w.location.hash = '#inbox/message/' + encodeURIComponent(id);
+  await until(() => a.w.openedMessageIds.length === 2);
+  assert.equal(a.w.openedMessageIds[1], id);
+}));
+
 test('round 02: pagination moves forward and backward with correct page counts', () => scenario(async (a) => {
   const total = a.run('demoMessages.filter((m) => !["SPAM", "TRASH"].includes(m.folder)).length');
   assert.equal(a.q('#message-count-summary').textContent, `100/${total}`);
