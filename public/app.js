@@ -499,7 +499,7 @@ async function toggleMessageStar(id) {
   if (!message) return;
   const starred = !message.is_starred;
   try {
-    await api(`/api/messages/${id}/star`, { method: 'PATCH', body: JSON.stringify({ starred }) });
+    await api(`/api/messages/${encodeURIComponent(id)}/star`, { method: 'PATCH', body: JSON.stringify({ starred }) });
     message.is_starred = starred ? 1 : 0;
     const demoMessage = demoMode && demoMessages.find((item) => item.id === id);
     if (demoMessage) demoMessage.is_starred = message.is_starred;
@@ -531,7 +531,7 @@ async function categorizeSelectedMessages(category) {
     }
   }
   try {
-    await runInBatches(selected, (message) => api(`/api/messages/${message.id}/category`, { method: 'PATCH', body: JSON.stringify({ category }) }));
+    await runInBatches(selected, (message) => api(`/api/messages/${encodeURIComponent(message.id)}/category`, { method: 'PATCH', body: JSON.stringify({ category }) }));
     selected.forEach((message) => {
       message.category = category;
       const loaded = loadedMessages.find((item) => item.id === message.id);
@@ -552,7 +552,7 @@ async function runInBatches(items, task, size = 20) {
 
 async function moveMessages(targets, folder) {
   try {
-    await runInBatches(targets, (message) => api(`/api/messages/${message.id}/move`, { method: 'PATCH', body: JSON.stringify({ folder }) }));
+    await runInBatches(targets, (message) => api(`/api/messages/${encodeURIComponent(message.id)}/move`, { method: 'PATCH', body: JSON.stringify({ folder }) }));
     selectedMessageIds.clear();
     const labels = { INBOX: '收件匣', ARCHIVE: '封存', SPAM: '垃圾郵件', TRASH: '垃圾桶' };
     showNotice(`已將 ${targets.length} 封信件移至${labels[folder]}`);
@@ -617,7 +617,7 @@ function bindBulkToolbar() {
     const selected = messages.filter((message) => selectedMessageIds.has(message.id));
     const starred = !selected.every((message) => message.is_starred);
     try {
-      await runInBatches(selected, (message) => api(`/api/messages/${message.id}/star`, { method: 'PATCH', body: JSON.stringify({ starred }) }));
+      await runInBatches(selected, (message) => api(`/api/messages/${encodeURIComponent(message.id)}/star`, { method: 'PATCH', body: JSON.stringify({ starred }) }));
       selected.forEach((message) => { message.is_starred = starred ? 1 : 0; });
       messages = applyMessageViewFilter(loadedMessages);
       for (const id of selectedMessageIds) if (!messages.some((message) => message.id === id)) selectedMessageIds.delete(id);
@@ -689,9 +689,9 @@ function renderMessageList() {
   const countText = selectedMessageIds.size ? String(selectedMessageIds.size) : `${pageMessages.length}/${messages.length}`;
   pagination.innerHTML = `<span id="message-count-summary" class="message-count-summary">${countText}</span><button type="button" data-page-direction="previous" ${messagePage === 1 ? 'disabled' : ''}>上一頁</button><span class="message-page-summary">第 ${messagePage}/${totalPages} 頁</span><button type="button" data-page-direction="next" ${messagePage === totalPages ? 'disabled' : ''}>下一頁</button>`;
   const messageRow = (message) => `
-    <div class="message-swipe" data-id="${message.id}">
+    <div class="message-swipe" data-id="${escapeHtml(message.id)}">
       <div class="swipe-action archive"><span>⇥</span>封存</div><div class="swipe-action delete">刪除<span>⌫</span></div>
-      <div class="message-row ${message.is_read ? '' : 'unread'} ${selectedMessageIds.has(message.id) ? 'batch-selected' : ''}" data-id="${message.id}" tabindex="0" role="button" aria-label="${escapeHtml(message.subject)}">
+      <div class="message-row ${message.is_read ? '' : 'unread'} ${selectedMessageIds.has(message.id) ? 'batch-selected' : ''}" data-id="${escapeHtml(message.id)}" tabindex="0" role="button" aria-label="${escapeHtml(message.subject)}">
         <div class="message-primary-line"><input class="message-select" type="checkbox" ${selectedMessageIds.has(message.id) ? 'checked' : ''} aria-label="選取 ${escapeHtml(message.subject)}"><button class="message-star ${message.is_starred ? 'active' : ''}" type="button" aria-label="${message.is_starred ? '移除' : '加上'}星號" aria-pressed="${Boolean(message.is_starred)}">${message.is_starred ? '★' : '☆'}</button><div class="subject">${escapeHtml(message.subject)}</div><button class="date message-date-filter" type="button" data-date-filter="${messageDateKey(message.received_at)}" aria-label="只顯示 ${formatMessageGroupDate(message.received_at)} 的信件">${formatMessageGroupDate(message.received_at)}</button></div>
         <div class="message-secondary-line"><span class="snippet">${escapeHtml(message.snippet)}</span><button class="sender message-source-filter" type="button" data-sender-filter="${escapeHtml(message.sender_name || message.sender_email)}">${escapeHtml(message.sender_name || message.sender_email)}</button><button class="category-pill message-category-filter" type="button" data-category-filter="${escapeHtml(message.category)}">${escapeHtml(message.category)}</button></div>
       </div>
@@ -735,7 +735,8 @@ function renderMessageList() {
     showNotice(active ? '已取消日期篩選' : `只顯示 ${button.textContent.trim()} 的信件`);
   }));
   list.querySelectorAll('.message-row').forEach((row) => {
-    const id = Number(row.dataset.id);
+    const id = pageMessages.find((message) => String(message.id) === row.dataset.id)?.id;
+    if (id == null) return;
     const open = (event) => { if (!row.dataset.ignoreClick && !event?.target.closest('button,input')) openMessage(id); };
     row.addEventListener('click', open);
     row.addEventListener('keydown', (event) => {
@@ -770,7 +771,7 @@ function showMessageMenu(id, x, y) {
 
 async function archiveMessage(id) {
   try {
-    await api(`/api/messages/${id}/archive`, { method: 'PATCH' });
+    await api(`/api/messages/${encodeURIComponent(id)}/archive`, { method: 'PATCH' });
     showNotice('郵件已封存');
     await renderRoute();
     return true;
@@ -779,7 +780,7 @@ async function archiveMessage(id) {
 
 async function trashMessage(id) {
   try {
-    await api(`/api/messages/${id}`, { method: 'DELETE' });
+    await api(`/api/messages/${encodeURIComponent(id)}`, { method: 'DELETE' });
     showNotice('郵件已移至垃圾桶');
     await renderRoute();
     return true;
@@ -894,7 +895,7 @@ async function demoEml(message) {
 async function downloadMessage(id) {
   hideMessageMenu();
   try {
-    const message = await api(`/api/messages/${id}`);
+    const message = await api(`/api/messages/${encodeURIComponent(id)}`);
     const file = await getMessageEmlFile(message);
     const link = document.createElement('a');
     link.href = URL.createObjectURL(file);
@@ -913,7 +914,7 @@ async function getMessageEmlFile(message) {
   let blob;
   if (demoMode) blob = new Blob([await demoEml(message)], { type: 'message/rfc822;charset=utf-8' });
   else {
-      const response = await apiFetch(`/api/messages/${message.id}/download`);
+      const response = await apiFetch(`/api/messages/${encodeURIComponent(message.id)}/download`);
     if (!response.ok) throw new Error('下載信件失敗');
     blob = await response.blob();
   }
@@ -1067,7 +1068,7 @@ async function openMessageDownloadDialog(message) {
 }
 
 function updateMessageHistory(id) {
-  const hash = `#inbox/message/${id}`;
+  const hash = `#inbox/message/${encodeURIComponent(id)}`;
   if (location.hash !== hash) {
     const state = { mailboxView: 'message', messageId: id };
     if (document.body.classList.contains('message-open')) history.replaceState(state, '', hash);
@@ -1114,29 +1115,31 @@ async function openMessage(id) {
     activeDetailOutsideHandler = null;
   }
   let message;
-  try { message = await api(`/api/messages/${id}`); }
+  try { message = await api(`/api/messages/${encodeURIComponent(id)}`); }
   catch (error) { if (requestToken === activeMessageRequest) showNotice(`無法載入信件：${error.message}`, true); return; }
   if (requestToken !== activeMessageRequest) return;
   if (!message) { showNotice('找不到這封信件，可能已被移除', true); return; }
   if (!message.is_read) {
     try {
-      await api(`/api/messages/${id}/read`, { method: 'PATCH', body: JSON.stringify({ read: true }) });
+      await api(`/api/messages/${encodeURIComponent(id)}/read`, { method: 'PATCH', body: JSON.stringify({ read: true }) });
       message.is_read = 1;
       for (const source of [messages, loadedMessages, demoMessages]) {
         const local = source.find((item) => item.id === id);
         if (local) local.is_read = 1;
       }
-      document.querySelector(`.message-row[data-id="${id}"]`)?.classList.remove('unread');
+      document.querySelectorAll('.message-row').forEach((row) => {
+        if (row.dataset.id === String(id)) row.classList.remove('unread');
+      });
     } catch (error) { showNotice(`無法標記已讀：${error.message}`, true); }
     if (requestToken !== activeMessageRequest) return;
   }
-  document.querySelectorAll('.message-row').forEach((row) => row.classList.toggle('selected', Number(row.dataset.id) === id));
+  document.querySelectorAll('.message-row').forEach((row) => row.classList.toggle('selected', row.dataset.id === String(id)));
   const detail = document.querySelector('#message-detail');
   const categories = [...new Set([...loadedMessages.map((item) => item.category).filter(Boolean), ...quickFolders.categories.map((folder) => folder.name)])].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
   const messageIndex = messages.findIndex((item) => item.id === id);
   detail.classList.remove('empty-state');
   detail.innerHTML = `
-    <div class="detail-navigation"><button class="ghost mobile-back" type="button" data-action="back">‹ 返回信件列表</button><div class="detail-picker message-jump"><button class="detail-picker-trigger" type="button" aria-expanded="false" aria-haspopup="menu"><span class="detail-picker-label">${escapeHtml(message.subject)}</span><span aria-hidden="true">⌄</span></button><div class="detail-picker-menu" role="menu" hidden>${messages.map((item) => `<button type="button" role="menuitem" data-message-id="${item.id}" ${item.id === id ? 'aria-current="true"' : ''}><span class="message-jump-date">${formatMessagePickerDate(item.received_at)}</span><span class="message-jump-subject">${escapeHtml(item.subject)}</span></button>`).join('')}</div></div></div>
+    <div class="detail-navigation"><button class="ghost mobile-back" type="button" data-action="back">‹ 返回信件列表</button><div class="detail-picker message-jump"><button class="detail-picker-trigger" type="button" aria-expanded="false" aria-haspopup="menu"><span class="detail-picker-label">${escapeHtml(message.subject)}</span><span aria-hidden="true">⌄</span></button><div class="detail-picker-menu" role="menu" hidden>${messages.map((item) => `<button type="button" role="menuitem" data-message-id="${escapeHtml(item.id)}" ${item.id === id ? 'aria-current="true"' : ''}><span class="message-jump-date">${formatMessagePickerDate(item.received_at)}</span><span class="message-jump-subject">${escapeHtml(item.subject)}</span></button>`).join('')}</div></div></div>
     <div class="message-recipient"><span>收件信箱</span><b>${escapeHtml(message.account_email)}</b></div>
     <h2>${escapeHtml(message.subject)}</h2>
     <div class="message-meta"><div class="message-meta-line"><span class="sender-identity"><b>${escapeHtml(message.sender_name || message.sender_email)}</b>${message.sender_name && message.sender_name !== message.sender_email ? `<span>${escapeHtml(message.sender_email)}</span>` : ''}</span><small>${formatDate(message.received_at)}</small></div></div>
@@ -1197,7 +1200,8 @@ async function openMessage(id) {
   detail.querySelectorAll('.message-jump [data-message-id]').forEach((button) => button.addEventListener('click', () => {
     document.removeEventListener('click', outsidePickerHandler);
     activeDetailOutsideHandler = null;
-    openMessage(Number(button.dataset.messageId));
+    const target = messages.find((item) => String(item.id) === button.dataset.messageId);
+    if (target) openMessage(target.id);
   }));
   detail.querySelectorAll('.category-picker [data-category]').forEach((button) => button.addEventListener('click', async () => {
     let category = button.dataset.category;
@@ -1210,7 +1214,7 @@ async function openMessage(id) {
       }
     }
     try {
-      await api(`/api/messages/${id}/category`, { method: 'PATCH', body: JSON.stringify({ category }) });
+      await api(`/api/messages/${encodeURIComponent(id)}/category`, { method: 'PATCH', body: JSON.stringify({ category }) });
       const local = demoMessages.find((item) => item.id === id); if (local) local.category = category;
       const loaded = loadedMessages.find((item) => item.id === id); if (loaded) loaded.category = category;
       showNotice(`已分類為「${category}」`);
@@ -1232,7 +1236,7 @@ async function openMessage(id) {
     readButton.disabled = true;
     try {
       const read = !Boolean(message.is_read);
-      await api(`/api/messages/${id}/read`, { method: 'PATCH', body: JSON.stringify({ read }) });
+      await api(`/api/messages/${encodeURIComponent(id)}/read`, { method: 'PATCH', body: JSON.stringify({ read }) });
       message.is_read = read ? 1 : 0;
       const loaded = loadedMessages.find((item) => item.id === id); if (loaded) loaded.is_read = message.is_read;
       const demo = demoMessages.find((item) => item.id === id); if (demo) demo.is_read = message.is_read;
@@ -1247,7 +1251,7 @@ async function openMessage(id) {
   detail.querySelector('[data-action="spam"]').addEventListener('click', async () => {
     const olderMessage = messages[messageIndex + 1] || null;
     try {
-      await api(`/api/messages/${id}/move`, { method: 'PATCH', body: JSON.stringify({ folder: 'SPAM' }) });
+      await api(`/api/messages/${encodeURIComponent(id)}/move`, { method: 'PATCH', body: JSON.stringify({ folder: 'SPAM' }) });
       const loaded = loadedMessages.find((item) => item.id === id); if (loaded) loaded.folder = 'SPAM';
       const demo = demoMessages.find((item) => item.id === id); if (demo) demo.folder = 'SPAM';
       showNotice('已標為垃圾信');
@@ -1259,7 +1263,7 @@ async function openMessage(id) {
   detail.querySelector('[data-action="trash"]').addEventListener('click', async (event) => {
     const button = event.currentTarget;
     setBusy(button, true);
-    try { await api(`/api/messages/${id}`, { method: 'DELETE' }); showNotice('郵件已移至垃圾桶'); await renderRoute(); }
+    try { await api(`/api/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }); showNotice('郵件已移至垃圾桶'); await renderRoute(); }
     catch (error) { showNotice(error.message, true); setBusy(button, false); }
   });
   const openInlineComposer = (mode) => {
@@ -1587,8 +1591,9 @@ document.addEventListener('pointerdown', (event) => {
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.body.classList.contains('filters-open')) setFilterDrawer(false); });
 document.querySelector('#download-message').addEventListener('click', async () => {
   if (!actionMessageId) return;
+  const id = actionMessageId;
   hideMessageMenu();
-  try { openMessageDownloadDialog(await api(`/api/messages/${actionMessageId}`)); }
+  try { openMessageDownloadDialog(await api(`/api/messages/${encodeURIComponent(id)}`)); }
   catch (error) { showNotice(error.message, true); }
 });
 document.addEventListener('pointerdown', (event) => { if (!messageActionMenu.hidden && !messageActionMenu.contains(event.target)) hideMessageMenu(); });
@@ -1615,13 +1620,18 @@ async function syncInboxAutomatically() {
   finally { autoSyncRunning = false; }
 }
 
+function messageIdFromHash(segment) {
+  const id = decodeURIComponent(segment);
+  return messages.find((message) => String(message.id) === id)?.id ?? id;
+}
+
 async function handleMailboxNavigation() {
   if (handledHash === location.hash) return;
   handledHash = location.hash;
-  const match = location.hash.match(/^#inbox\/message\/(\d+)$/);
+  const match = location.hash.match(/^#inbox\/message\/([^/]+)$/);
   if (match) {
     if (!document.querySelector('#message-list')) await renderRoute();
-    try { await openMessage(Number(match[1])); } catch (error) { showNotice(error.message, true); }
+    try { await openMessage(messageIdFromHash(match[1])); } catch (error) { showNotice(error.message, true); }
   } else if (document.body.classList.contains('message-open')) closeMessageDetail();
   else if (!document.querySelector('#message-list')) await renderRoute();
 }
@@ -1652,9 +1662,9 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && Date.now() - lastAutoSync > 60000) syncInboxAutomatically();
 });
 setInterval(syncInboxAutomatically, 5 * 60 * 1000);
-const initialMessageId = location.hash.match(/^#inbox\/message\/(\d+)$/)?.[1];
+const initialMessageId = location.hash.match(/^#inbox\/message\/([^/]+)$/)?.[1];
 renderRoute().then(async () => {
-  if (initialMessageId) await openMessage(Number(initialMessageId));
+  if (initialMessageId) await openMessage(messageIdFromHash(initialMessageId));
   const status = new URLSearchParams(location.search).get('gmail');
   if (status) {
     const messages = { connected: 'Gmail 已連結', cancelled: '已取消 Google 授權', expired: '登入已失效，請重新連結 Gmail', failed: 'Google 登入未完成，請重新連結 Gmail' };
