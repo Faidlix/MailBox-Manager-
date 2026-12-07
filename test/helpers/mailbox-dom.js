@@ -17,7 +17,7 @@ export async function boot(options = {}) {
   console.on('jsdomError', (error) => errors.push(error.message));
   const dom = new JSDOM(html, { url: 'https://localhost/#inbox', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: console });
   const w = dom.window;
-  Object.assign(w, { structuredClone, TextEncoder, TextDecoder, Blob, File, Response, AbortSignal });
+  Object.assign(w, { structuredClone, TextEncoder, TextDecoder, Blob, File, Response, AbortSignal, AbortController });
   w.matchMedia = () => ({ matches: true });
   w.confirm = () => true;
   w.prompt = () => '新分類';

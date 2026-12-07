@@ -125,7 +125,8 @@ test('round 07: archive keeps mail retrievable through its dedicated filter', ()
   await a.click('#account-settings'); await until(() => a.q('.sync-one'));
   assert.equal(a.q('#gmail-authorize'), null, 'account settings does not repeat provider linking actions');
   assert.equal(a.q('[name="clientSecret"]'), null);
-  await a.click('.sync-one'); await until(() => a.q('#notice').textContent.includes('已同步'));
+  await a.click('.sync-one'); await until(() => a.q('#notice').textContent.includes('信箱同步完成'));
+  assert.match(a.q('.account-card small').textContent, /上次同步/);
   await a.click('.delete-account'); await until(() => a.q('#notice').textContent.includes('示範帳號'));
 }));
 

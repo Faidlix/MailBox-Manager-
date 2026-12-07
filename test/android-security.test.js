@@ -36,7 +36,7 @@ test('bundled Android UI routes API calls to the public broker with cookies', ()
   assert.match(app, /NATIVE_API_ORIGIN = 'https:\/\/mailbox-manager-oauth\.fantasy02dreamer08\.chatgpt\.site'/);
   assert.match(app, /credentials: 'include'/);
   assert.match(app, /if \(isNativePlatform\(\)\) return false/);
-  assert.match(app, /initialLoadError = error\.message[\s\S]*?renderMessageList\(\)[\s\S]*?showNotice\(initialLoadError, true\)/);
+  assert.match(app, /暫時無法載入郵件[\s\S]*?重試/);
 });
 
 test('Android Back dismisses focused form controls before navigating', () => {

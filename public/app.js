@@ -192,12 +192,18 @@ const demoApi = async (url, options = {}) => {
   return { ok: true };
 };
 const api = async (url, options = {}) => {
-  if (demoMode) return demoApi(url, options);
+  const changesMailbox = /^(POST|PATCH|DELETE)$/.test(options.method || '') && /^\/api\/(messages|accounts|send|sync)(?:\/|$)/.test(url);
+  if (demoMode) {
+    const data = await demoApi(url, options);
+    if (changesMailbox) mailboxDataRevision++;
+    return data;
+  }
   const response = await apiFetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
     throw new Error(result.error || `要求失敗 (${response.status})`);
   }
+  if (changesMailbox) mailboxDataRevision++;
   if (response.status === 204) return null;
   return response.json();
 };
@@ -205,7 +211,9 @@ const api = async (url, options = {}) => {
 if (demoMode) document.querySelector('#demo-label').hidden = false;
 
 let noticeTimeout = null;
+let mailboxDataRevision = 0;
 function showNotice(message, error = false) {
+  if (error && /quota exceeded|rate limit exceeded/i.test(String(message))) message = 'Gmail 請求過多，請稍候再試。';
   if (error && /Gmail API has not been used in project|Gmail API.*is disabled/i.test(String(message))) {
     const project = String(message).match(/project (\d+)/i)?.[1];
     message = `Gmail 同步暫停。請在 Google Cloud${project ? ` 專案 ${project}` : ''}啟用 Gmail API，稍候再試。`;
@@ -238,12 +246,12 @@ function setBusy(button, busy, label = '處理中…') {
 }
 
 async function loadAccounts() {
-  accounts = await api('/api/accounts');
+  accounts = await api('/api/accounts', { signal: AbortSignal.timeout(15000) });
   return accounts;
 }
 
 async function loadFolders() {
-  mailFolders = await api('/api/folders').catch(() => []);
+  mailFolders = await api('/api/folders', { signal: AbortSignal.timeout(15000) }).catch(() => mailFolders);
   return mailFolders;
 }
 
@@ -344,20 +352,14 @@ async function renderInbox() {
   setFilterDrawer(false);
   title.textContent = '統一收件匣';
   view.append(document.querySelector('#inbox-template').content.cloneNode(true));
-  await Promise.all([loadAccounts(), loadFolders()]);
-  let initialLoadError = '';
-  const allMessages = await api('/api/messages?state=all').catch((error) => {
-    initialLoadError = error.message;
-    return [];
-  });
-  const categories = [...new Set([...allMessages.map((message) => message.category).filter(Boolean), ...quickFolders.categories.map((folder) => folder.name)])].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+  const categories = new Set(quickFolders.categories.map((folder) => folder.name));
   const states = [['all', '全部郵件'], ['unread', '未讀'], ['starred', '星號'], ['archive', '封存'], ['spam', '垃圾郵件'], ['trash', '垃圾桶']];
   const inboxContent = document.querySelector('#inbox-content');
   const mailShell = () => `<div class="mail-toolbar card" aria-label="信件操作列">
     <div class="select-all-wrap"><label class="select-all-control"><input id="select-all-messages" type="checkbox"><span>全選</span></label><div id="selection-scope" class="selection-scope" hidden><button id="select-current-page" type="button">本頁 100 封</button><button id="select-all-results" type="button">全部信件</button></div></div>
     <button id="message-filter" class="toolbar-action" type="button"><span aria-hidden="true">☷</span><span id="message-filter-label">篩選</span></button><button id="message-filter-reset" class="toolbar-action filter-reset" type="button" aria-label="重設全部篩選" title="重設全部篩選" hidden>×</button>
     <button id="bulk-star" class="toolbar-action icon-only" type="button" disabled aria-label="切換星號" title="星號"><span aria-hidden="true">★</span></button>
-    <div class="toolbar-menu-wrap"><button id="bulk-move" class="toolbar-action" type="button" disabled>分類</button><div id="move-options" class="toolbar-menu" hidden><button type="button" data-bulk-category="__new__">＋ 新增分類</button>${categories.map((category) => `<button type="button" data-bulk-category="${escapeHtml(category)}">${escapeHtml(category)}</button>`).join('')}<button type="button" data-bulk-category="未分類">未分類</button></div></div>
+    <div class="toolbar-menu-wrap"><button id="bulk-move" class="toolbar-action" type="button" disabled>分類</button><div id="move-options" class="toolbar-menu" hidden><button type="button" data-bulk-category="__new__">＋ 新增分類</button><button type="button" data-bulk-category="未分類">未分類</button></div></div>
     <button id="bulk-spam" class="toolbar-action" type="button" disabled>垃圾信</button>
     <div class="toolbar-menu-wrap"><button id="bulk-trash" class="toolbar-action danger-action icon-only" type="button" aria-label="垃圾桶" title="垃圾桶"><svg class="trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button><div id="trash-options" class="toolbar-menu trash-menu" hidden><button type="button" data-trash-mode="all"><b>全部信件</b><small>移除目前選取的全部信件</small></button><button type="button" data-trash-mode="unstarred"><b>排除星號</b><small>保留已加星的選取信件</small></button><button type="button" data-trash-mode="date"><b>指定日期之前</b><small>設定日期並清理較早的信件</small></button><button type="button" data-trash-mode="filter"><b>寄件者／關鍵字</b><small>依寄件者或信件內容條件清理</small></button></div></div>
   </div><div class="mail-layout"><div id="message-list" class="message-list card"><nav id="message-pagination" class="message-pagination" aria-label="信件分頁" hidden></nav><div id="message-list-scroll" class="message-list-scroll"></div></div><article id="message-detail" class="message-detail card empty-state"><div><b>選擇一封郵件</b><p>郵件內容會顯示在這裡。</p></div></article></div>`;
@@ -367,7 +369,9 @@ async function renderInbox() {
   };
   const renderFilters = () => {
     document.querySelector('#account-filters').innerHTML = `<button class="filter-chip ${inboxFilters.accountId ? '' : 'active'}" data-account="">所有信箱</button>${accounts.map((account) => `<button class="filter-chip ${String(inboxFilters.accountId) === String(account.id) ? 'active' : ''}" data-account="${account.id}"><span class="chip-dot"></span>${escapeHtml(account.display_name || account.email)}</button>`).join('')}${quickFolders.accounts.map((folder) => `<button class="filter-chip quick-folder-chip" data-quick-account="${escapeHtml(folder.id)}"><span class="chip-dot"></span>${escapeHtml(folder.name)}</button>`).join('')}`;
-    const currentCategories = [...new Set([...categories, ...loadedMessages.map((item) => item.category).filter(Boolean), ...quickFolders.categories.map((folder) => folder.name)])];
+    for (const message of loadedMessages) if (message.category) categories.add(message.category);
+    const currentCategories = [...categories].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+    document.querySelector('#move-options').innerHTML = '<button type="button" data-bulk-category="__new__">＋ 新增分類</button>' + currentCategories.filter((name) => name !== '未分類').map((name) => `<button type="button" data-bulk-category="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('') + '<button type="button" data-bulk-category="未分類">未分類</button>';
     document.querySelector('#category-filters').innerHTML = `<button class="filter-chip ${inboxFilters.category ? '' : 'active'}" data-category="">全部</button>${currentCategories.map((category) => `<button class="filter-chip ${inboxFilters.category === category ? 'active' : ''}" data-category="${escapeHtml(category)}"><span class="chip-dot"></span>${escapeHtml(category)}</button>`).join('')}`;
     const visibleFolders = mailFolders.filter((folder) => !inboxFilters.accountId || String(folder.account_id) === String(inboxFilters.accountId));
     document.querySelector('#mail-filters').innerHTML = `${states.map(([value, label]) => `<button class="filter-chip ${!inboxFilters.folderId && inboxFilters.state === value ? 'active' : ''}" data-state="${value}">${label}</button>`).join('')}${visibleFolders.map((folder) => `<button class="filter-chip remote-folder ${inboxFilters.folderId === folder.id ? 'active' : ''}" data-folder-id="${escapeHtml(folder.id)}">${escapeHtml(folder.name)}</button>`).join('')}`;
@@ -376,20 +380,54 @@ async function renderInbox() {
   bindBulkToolbar();
   renderFilters();
   let updateRevision = 0;
+  let controller;
+  const inboxCache = new Map();
+  let cacheRevision = mailboxDataRevision;
   const update = async ({ preserve = false } = {}) => {
     const revision = ++updateRevision;
     if (!inboxContent.isConnected) return;
     const scrollY = document.querySelector('#message-list-scroll')?.scrollTop || 0;
     if (!document.querySelector('#message-list')) { inboxContent.innerHTML = mailShell(); bindBulkToolbar(); }
-    setSettingsState();
     const search = document.querySelector('#search-input').value;
     const query = new URLSearchParams({ ...(search && { search }), ...(inboxFilters.accountId && { accountId: inboxFilters.accountId }), ...(inboxFilters.category && { category: inboxFilters.category }), ...(inboxFilters.folderId && { folderId: inboxFilters.folderId }), state: inboxFilters.state, limit: '1000' });
+    const key = query.toString();
+    if (cacheRevision !== mailboxDataRevision) {
+      inboxCache.clear();
+      cacheRevision = mailboxDataRevision;
+    }
+    const requestDataRevision = cacheRevision;
+    controller?.abort();
+    controller = new AbortController();
+    const cached = inboxCache.get(key);
+    if (!preserve && cached) {
+      loadedMessages = cached;
+      messages = applyMessageViewFilter(cached);
+      messagePage = 1;
+      selectionScopeRequested = false;
+      selectedMessageIds.clear();
+      renderFilters();
+      renderMessageList();
+      return;
+    }
     if (!preserve) {
       document.querySelector('#message-pagination').hidden = true;
       document.querySelector('#message-list-scroll').innerHTML = '<div class="loading">載入郵件中…</div>';
     }
-    const result = await api(`/api/messages?${query}`);
+    let result;
+    try {
+      result = await api(`/api/messages?${query}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]) });
+    } catch (error) {
+      if (!inboxContent.isConnected || revision !== updateRevision) return;
+      if (!preserve) {
+        document.querySelector('#message-list-scroll').innerHTML = '<div class="loading">暫時無法載入郵件。<button type="button" class="ghost">重試</button></div>';
+        document.querySelector('#message-list-scroll button').onclick = () => update();
+      }
+      showNotice(error.name === 'TimeoutError' ? '信件載入逾時，請再試一次。' : error.message, true);
+      return;
+    }
     if (!inboxContent.isConnected || revision !== updateRevision) return;
+    if (inboxCache.size >= 8) inboxCache.delete(inboxCache.keys().next().value);
+    if (mailboxDataRevision === requestDataRevision) inboxCache.set(key, result);
     if (preserve && (document.body.classList.contains('message-open') || document.querySelector('dialog[open]'))) { autoSyncRefreshPending = true; return; }
     loadedMessages = result;
     messages = applyMessageViewFilter(loadedMessages);
@@ -399,9 +437,15 @@ async function renderInbox() {
       selectedMessageIds.clear();
     } else for (const id of selectedMessageIds) if (!messages.some((message) => message.id === id)) selectedMessageIds.delete(id);
     renderMessageList();
+    renderFilters();
     if (preserve) document.querySelector('#message-list-scroll').scrollTop = scrollY;
   };
   refreshInboxData = update;
+  document.querySelector('#message-filter-reset').addEventListener('click', () => {
+    renderFilters();
+    updateBulkToolbar();
+    void update();
+  });
   let timer;
   document.querySelector('#search-input').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(update, 250); });
   document.querySelector('#search-input').addEventListener('keydown', (event) => { if (event.key === 'Enter') setFilterDrawer(false); });
@@ -424,24 +468,29 @@ async function renderInbox() {
     setSettingsState();
     setComposeVisibility(!document.body.classList.contains('message-open'));
     try {
-      await Promise.all([loadAccounts(), loadFolders()]);
       if (!inboxContent.isConnected) return;
       if (inboxFilters.accountId && !accounts.some((account) => String(account.id) === String(inboxFilters.accountId))) inboxFilters.accountId = '';
       if (inboxFilters.folderId && !mailFolders.some((folder) => folder.id === inboxFilters.folderId)) inboxFilters.folderId = '';
       renderFilters();
-      autoSyncRefreshPending = false;
-      await update({ preserve: true });
+      if (autoSyncRefreshPending) {
+        autoSyncRefreshPending = false;
+        inboxCache.clear();
+        await update({ preserve: true });
+      }
     } catch (error) { showNotice(error.message, true); }
   };
   document.querySelector('#account-settings').addEventListener('click', () => openSettings('accounts'));
   document.querySelector('#category-settings').addEventListener('click', () => openSettings('rules'));
-  if (initialLoadError) {
-    loadedMessages = [];
-    messages = [];
-    renderMessageList();
-    showNotice(initialLoadError, true);
-  } else {
-    await update();
+  document.querySelector('#message-list-scroll').innerHTML = '<div class="loading">載入郵件中…</div>';
+  try {
+    await loadAccounts();
+    if (!inboxContent.isConnected) return;
+    renderFilters();
+    void loadFolders().then(() => { if (inboxContent.isConnected) renderFilters(); });
+    void update();
+  } catch (error) {
+    document.querySelector('#message-list-scroll').innerHTML = '<div class="loading">無法取得信箱帳號。</div>';
+    showNotice(error.message, true);
   }
 }
 
@@ -610,7 +659,6 @@ function bindBulkToolbar() {
     if (search) search.value = '';
     selectedMessageIds.clear();
     selectionScopeRequested = false;
-    await renderRoute();
     showNotice('已重設全部篩選');
   });
   document.querySelector('#bulk-star').addEventListener('click', async () => {
@@ -1354,7 +1402,20 @@ async function mountAccounts(target, embedded = false) {
   target.querySelector('.inline-panel-close')?.addEventListener('click', () => target.closest('dialog') ? target.closest('dialog').close() : renderRoute());
   target.querySelector('#add-account').addEventListener('click', () => providerDialog.showModal());
   target.querySelectorAll('.sync-one').forEach((button) => button.addEventListener('click', async () => {
-    setBusy(button, true, '同步中…'); try { const result = await api(`/api/accounts/${button.dataset.id}/sync`, { method: 'POST' }); showNotice(`已同步 ${result.count} 封郵件`); await mountAccounts(target, embedded); } catch (error) { showNotice(error.message, true); setBusy(button, false); }
+    setBusy(button, true, '同步中…');
+    try {
+      const result = await api(`/api/accounts/${encodeURIComponent(button.dataset.id)}/sync`, { method: 'POST', signal: AbortSignal.timeout(15000) });
+      const account = accounts.find((item) => String(item.id) === button.dataset.id);
+      if (account) {
+        account.last_synced_at = result.last_synced_at || new Date().toISOString();
+        button.closest('.account-card').querySelector('small').textContent =
+          `${account.provider === 'gmail' ? 'Google OAuth' : 'Yahoo OAuth'} · 上次同步 ${formatDate(account.last_synced_at)}`;
+      }
+      showNotice('信箱同步完成');
+      autoSyncRefreshPending = true;
+      if (!settingsDialog.open) await refreshInboxData?.({ preserve: true });
+    } catch (error) { showNotice(error.message, true); }
+    finally { setBusy(button, false); }
   }));
   target.querySelectorAll('.delete-account').forEach((button) => button.addEventListener('click', async () => {
     if (!confirm('移除帳號與本機郵件索引？遠端信箱內容不會被刪除。')) return;
@@ -1367,6 +1428,11 @@ async function mountAccounts(target, embedded = false) {
         showNotice('帳號仍然連結，請重新開啟 App 後再試。', true);
         return;
       }
+      mailFolders = mailFolders.filter((folder) => String(folder.account_id) !== accountId);
+      loadedMessages = loadedMessages.filter((message) => String(message.account_id) !== accountId);
+      messages = applyMessageViewFilter(loadedMessages);
+      renderMessageList();
+      autoSyncRefreshPending = true;
       if (embedded) target.closest('dialog')?.close();
       showNotice('帳號已從本機移除');
     } catch (error) {
@@ -1601,7 +1667,7 @@ window.addEventListener('scroll', hideMessageMenu, { passive: true });
 
 syncButton.addEventListener('click', async () => {
   setBusy(syncButton, true, '同步中…');
-  try { const results = await api('/api/sync', { method: 'POST' }); const count = results.filter((x) => x.ok).reduce((sum, x) => sum + x.count, 0); const failed = results.filter((x) => !x.ok); showNotice(failed.length ? `同步 ${count} 封，${failed.length} 個帳號失敗：${failed[0].error}` : `已同步 ${count} 封郵件`, failed.length > 0); await loadFolders(); await renderRoute(); }
+  try { const results = await api('/api/sync', { method: 'POST' }); const failed = results.filter((x) => !x.ok); showNotice(failed.length ? `有 ${failed.length} 個信箱同步失敗：${failed[0].error}` : '信箱同步完成', failed.length > 0); await loadAccounts(); await refreshInboxData?.({ preserve: true }); }
   catch (error) { showNotice(error.message, true); }
   finally { setBusy(syncButton, false); }
 });
@@ -1613,6 +1679,7 @@ async function syncInboxAutomatically() {
     const results = await api('/api/sync', { method: 'POST' });
     const failed = results.filter((item) => !item.ok);
     if (failed.length) showNotice(`有 ${failed.length} 個信箱同步失敗：${failed[0].error}`, true);
+    if (failed.length === results.length) return;
     await loadFolders();
     if (document.body.classList.contains('message-open') || document.querySelector('dialog[open]')) autoSyncRefreshPending = true;
     else await refreshInboxData?.({ preserve: true });
@@ -1662,17 +1729,18 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && Date.now() - lastAutoSync > 60000) syncInboxAutomatically();
 });
 setInterval(syncInboxAutomatically, 5 * 60 * 1000);
+lastAutoSync = Date.now();
 const initialMessageId = location.hash.match(/^#inbox\/message\/([^/]+)$/)?.[1];
 renderRoute().then(async () => {
   if (initialMessageId) await openMessage(messageIdFromHash(initialMessageId));
-  const status = new URLSearchParams(location.search).get('gmail');
+  const parameters = new URLSearchParams(location.search);
+  const status = parameters.get('gmail') || parameters.get('google');
   if (status) {
     const messages = { connected: 'Gmail 已連結', cancelled: '已取消 Google 授權', expired: '登入已失效，請重新連結 Gmail', failed: 'Google 登入未完成，請重新連結 Gmail' };
     if (messages[status]) showNotice(messages[status], !['connected', 'cancelled'].includes(status));
-    const clean = new URL(location.href); clean.searchParams.delete('gmail');
+    const clean = new URL(location.href); clean.searchParams.delete('gmail'); clean.searchParams.delete('google');
     history.replaceState(history.state, '', `${clean.pathname}${clean.search}${clean.hash}`);
   }
-  await syncInboxAutomatically();
 }).catch((error) => showNotice(error.message, true));
 if (isNativePlatform()) {
   try { disclaimerPending = localStorage.getItem(disclaimerKey) !== '1'; }
