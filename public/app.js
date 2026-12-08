@@ -1185,25 +1185,28 @@ async function openMessage(id) {
   const detail = document.querySelector('#message-detail');
   const categories = [...new Set([...loadedMessages.map((item) => item.category).filter(Boolean), ...quickFolders.categories.map((folder) => folder.name)])].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
   const messageIndex = messages.findIndex((item) => item.id === id);
+  const subjectLength = Array.from(message.subject || '').length;
   detail.classList.remove('empty-state');
+  detail.classList.toggle('long-subject', subjectLength >= 32);
+  detail.classList.toggle('very-long-subject', subjectLength >= 80);
   detail.innerHTML = `
     <div class="detail-navigation"><button class="ghost mobile-back" type="button" data-action="back">‹ 返回信件列表</button><div class="detail-picker message-jump"><button class="detail-picker-trigger" type="button" aria-expanded="false" aria-haspopup="menu"><span class="detail-picker-label">${escapeHtml(message.subject)}</span><span aria-hidden="true">⌄</span></button><div class="detail-picker-menu" role="menu" hidden>${messages.map((item) => `<button type="button" role="menuitem" data-message-id="${escapeHtml(item.id)}" ${item.id === id ? 'aria-current="true"' : ''}><span class="message-jump-date">${formatMessagePickerDate(item.received_at)}</span><span class="message-jump-subject">${escapeHtml(item.subject)}</span></button>`).join('')}</div></div></div>
     <div class="message-recipient"><span>收件信箱</span><b>${escapeHtml(message.account_email)}</b></div>
     <h2>${escapeHtml(message.subject)}</h2>
     <div class="message-meta"><div class="message-meta-line"><span class="sender-identity"><b>${escapeHtml(message.sender_name || message.sender_email)}</b>${message.sender_name && message.sender_name !== message.sender_email ? `<span>${escapeHtml(message.sender_email)}</span>` : ''}</span><small>${formatDate(message.received_at)}</small></div></div>
+    <div class="message-primary-actions">
+      <button class="ghost compact-action" data-action="star" aria-label="${message.is_starred ? '取消星號' : '加上星號'}" title="${message.is_starred ? '取消星號' : '加上星號'}">${message.is_starred ? '★' : '☆'}</button>
+      <button class="ghost compact-action" data-action="reply"><span>回覆</span></button>
+      <button class="ghost compact-action" data-action="forward"><span>轉寄</span></button>
+      <button class="danger compact-action trash-action" data-action="trash" aria-label="移至垃圾桶" title="移至垃圾桶"><svg class="trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
+    </div>
     <div class="message-actions message-utility-actions">
       <button class="ghost compact-action read-toggle ${message.is_read ? 'active' : ''}" data-action="read" aria-pressed="${Boolean(message.is_read)}"><i aria-hidden="true"></i><span>已讀</span></button>
       <div class="detail-picker category-picker"><button class="detail-picker-trigger" type="button" aria-expanded="false" aria-haspopup="menu"><span class="detail-picker-label">${escapeHtml(message.category || '選擇分類')}</span><span aria-hidden="true">⌄</span></button><div class="detail-picker-menu" role="menu" hidden><button type="button" role="menuitem" data-category="__new__">＋ 新增分類</button>${categories.map((category) => `<button type="button" role="menuitem" data-category="${escapeHtml(category)}" ${category === message.category ? 'aria-current="true"' : ''}>${escapeHtml(category)}</button>`).join('')}<button type="button" role="menuitem" data-category="未分類">未分類</button></div></div>
       <button class="ghost compact-action" data-action="spam"><span>垃圾信</span></button>
       <button class="ghost compact-action" data-action="download"><span>下載</span></button>
     </div>
-    <div class="message-content-scroll"><div class="mail-body"></div><div class="inline-reply" hidden></div></div>
-    <div class="message-mobile-actions">
-      <button class="ghost compact-action" data-action="star" aria-label="${message.is_starred ? '取消星號' : '加上星號'}" title="${message.is_starred ? '取消星號' : '加上星號'}">${message.is_starred ? '★' : '☆'}</button>
-      <button class="ghost compact-action" data-action="reply"><span>回覆</span></button>
-      <button class="ghost compact-action" data-action="forward"><span>轉寄</span></button>
-      <button class="danger compact-action trash-action" data-action="trash" aria-label="移至垃圾桶" title="移至垃圾桶"><svg class="trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
-    </div>`;
+    <div class="message-content-scroll"><div class="mail-body"></div><div class="inline-reply" hidden></div></div>`;
   const layout = detail.closest('.mail-layout');
   if (!document.body.classList.contains('message-open')) layout.dataset.listScrollY = String(document.querySelector('#message-list-scroll')?.scrollTop || 0);
   updateMessageHistory(id);
